@@ -1,0 +1,15 @@
+version: '3.8'
+
+services:
+  dhruvbot:
+    build: .
+    ports:
+      - "7860:7860"
+    volumes:
+      - .:/app
+      - ollama-data:/root/.ollama  # ✅ This mounts the model cache
+    environment:
+      - OLLAMA_USE_METAL=1
+
+volumes:
+  ollama-data: {}  # ✅ This defines the named volume

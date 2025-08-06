@@ -1,0 +1,1 @@
+Hey! I'm Dhruv — a Java backend ninja, React enthusiast, and cloud-savvy developer who loves turning complex systems into clean, scalable solutions. When I'm not wrangling APIs or optimizing microservices, you'll find me tweaking UI animations, learning about DevOps chaos, or quietly judging messy codebases.

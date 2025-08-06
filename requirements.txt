@@ -1,0 +1,6 @@
+python-dotenv
+openai
+pypdf
+gradio
+requests
+PyMuPDF
