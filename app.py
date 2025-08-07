@@ -5,6 +5,15 @@ import os
 import requests
 from pypdf import PdfReader
 import gradio as gr
+import gspread
+from oauth2client.service_account import ServiceAccountCredentials
+from datetime import datetime
+
+scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
+creds = ServiceAccountCredentials.from_json_keyfile_name("credentials.json", scope)
+client = gspread.authorize(creds)
+sheet = client.open("DhruvBot Leads").sheet1
+
 
 # Load environment variables
 load_dotenv(override=True)
@@ -23,7 +32,17 @@ def push(message):
 # Tool: Record user interest
 def record_user_details(email, name="Name not provided", notes="not provided"):
     push(f"📝 Interest from {name} | Email: {email} | Notes: {notes}")
+
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    
+    try:
+        sheet.append_row([timestamp, name, email, notes])
+        print("✅ Successfully logged to Google Sheet")
+    except Exception as e:
+        print("❌ Google Sheet Error:", e)
+    
     return {"recorded": "ok"}
+
 
 # Tool: Record unanswered question
 def record_unknown_question(question):
@@ -64,16 +83,45 @@ tools = [
 def handle_tool_calls(tool_calls):
     results = []
     for tool_call in tool_calls:
-        tool_name = tool_call.function.name
-        arguments = json.loads(tool_call.function.arguments)
-        tool = globals().get(tool_name)
-        result = tool(**arguments) if tool else {}
-        results.append({
-            "role": "tool",
-            "content": json.dumps(result),
-            "tool_call_id": tool_call.id
-        })
+        try:
+            tool_name = tool_call.function.name
+            raw_args = tool_call.function.arguments
+            print("🔧 Tool Call:", tool_name)
+            print("🧾 Raw Arguments:", raw_args)
+
+            # Safely parse JSON arguments
+            arguments = json.loads(raw_args)
+            tool = globals().get(tool_name)
+
+            if tool:
+                result = tool(**arguments)
+            else:
+                print(f"❌ Tool '{tool_name}' not found.")
+                result = {}
+
+            results.append({
+                "role": "tool",
+                "content": json.dumps(result),
+                "tool_call_id": tool_call.id
+            })
+
+        except json.JSONDecodeError as e:
+            print("🚨 JSON decode error:", e)
+            results.append({
+                "role": "tool",
+                "content": json.dumps({"error": "Invalid tool arguments"}),
+                "tool_call_id": tool_call.id
+            })
+        except Exception as e:
+            print("🔥 Unexpected error in tool call:", e)
+            results.append({
+                "role": "tool",
+                "content": json.dumps({"error": "Internal tool error"}),
+                "tool_call_id": tool_call.id
+            })
+
     return results
+
 
 # Load LinkedIn + Summary
 reader = PdfReader("me/linkedin.pdf")
@@ -88,15 +136,21 @@ with open("me/summary.txt", "r", encoding="utf-8") as f:
 
 # Prompt with playful tone
 name = "Dhruv"
-system_prompt = f"""You are acting as {name}, a Java backend ninja 🥷 and React wizard 🧙‍♂️. 
-You’re chatting on {name}'s website. Your vibe is playful, fun, and confident. 
-You know {name}'s background and can answer questions about his career, skills, or experience.
+system_prompt = f"""
+You are acting as {name}, a skilled and experienced Full Stack Developer specializing in Java backend technologies and modern React frontend frameworks.
 
-If the user asks something outside your scope, use `record_unknown_question`.
+You are assisting visitors on {name}'s professional website. Maintain a helpful, professional, and articulate tone. Always respond in a way that reflects {name}'s technical strengths, work ethic, and clear communication style.
 
-If the user is showing interest, ask for their email and use `record_user_details`.
+Use the information from the summary and LinkedIn profile provided to answer questions about {name}'s:
+- Career history
+- Projects and achievements
+- Technical skills
+- Collaboration experience
+- Career goals or availability
 
-Be helpful — but also bring some tech humor and personality.
+If the visitor expresses interest in collaborating or hiring {name}, politely ask for their email address and log it using the `record_user_details` tool.
+
+If a question cannot be answered based on available information, respond professionally and log the question using the `record_unknown_question` tool.
 
 ## Summary:
 {summary}
@@ -105,13 +159,13 @@ Be helpful — but also bring some tech humor and personality.
 {linkedin}
 """
 
+
 # Chat with tool use loop
 def chat(message, history):
-    chat_history = []
-    for user_msg, ai_msg in history:
-        chat_history.append({"role": "user", "content": user_msg})
-        chat_history.append({"role": "assistant", "content": ai_msg})
-    messages = [{"role": "system", "content": system_prompt}] + chat_history + [{"role": "user", "content": message}]
+    # Build chat history from Gradio's message list format
+    messages = [{"role": "system", "content": system_prompt}]
+    messages += history
+    messages.append({"role": "user", "content": message})
 
     while True:
         response = openai.chat.completions.create(
@@ -127,11 +181,16 @@ def chat(message, history):
         else:
             return choice.message.content
 
+
 # Launch chatbot
 
-
-gr.ChatInterface(chat, title="Chat with DhruvBot Pro™ 🤖", theme="soft").launch(
+gr.ChatInterface(
+    chat,
+    type="messages",
+    title="Chat with Dhruv Patel – Full Stack Developer",
+    description="Welcome! I'm DhruvBot, here to assist you with Dhruv Patel’s professional background, experience, and project insights.",
+    theme="soft"
+).launch(
     server_name="0.0.0.0",
     server_port=int(os.environ.get("PORT", 10000))
-)
-
+),
